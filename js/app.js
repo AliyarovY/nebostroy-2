@@ -268,33 +268,72 @@
     new IntersectionObserver((list, o) => { if (list.some((i) => i.isIntersecting)) { near = true; o.disconnect(); show(); } }, { rootMargin: '900px' }).observe(quiz);
   }
 
-  const P = window.PROJECTS;
+  const P = window.PROJECTS, LIVE = window.LIVE;
   if (P && $('#pro-r')) {
-    const r = $('#pro-r'), img = $('#pro-img'), side = $('#pro-v'), ask = $('.pro .ask');
+    const r = $('#pro-r'), img = $('#pro-img'), row = $('#pro-v'), cap = $('#pro-c'), ask = $('.pro .ask'), stage = $('.pro__stage');
+    const NAMES = { live: 'Живое фото', f1: 'План 1 этажа', f2: 'План 2 этажа', v1: 'Вид дома', v2: 'С другой стороны' };
+    let view = 'v1', wait;
     r.max = P.length - 1;
-    const src = (n) => 'img/p/' + n + '.webp';
-    let view = 0;
-    const names = (p) => p.f === 1 ? ['Вид 1', 'Вид 2', 'План'] : ['Вид 1', 'Вид 2', '1 этаж', '2 этаж'];
+    const set = (p, k) => k === 'live' ? [`img/${p.l}-600.webp 600w`, `img/${p.l}-1000.webp 1000w`] : [`img/p/${p.k}-${k}-s.webp 900w`, `img/p/${p.k}-${k}.webp 1600w`];
+    const cards = Object.keys(NAMES).map((k) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.view = k;
+      b.className = k === 'live' ? 'is-live' : '';
+      b.innerHTML = `<img loading="lazy" width="480" height="360" alt=""><b>${NAMES[k]}</b><small></small>`;
+      row.append(b);
+      return b;
+    });
+    const fill = () => {
+      const p = P[+r.value];
+      cards.forEach((b) => {
+        const k = b.dataset.view, pic = $('img', b), src = k === 'live' ? `img/${p.l}-600.webp` : `img/p/${p.k}-${k}-t.webp`;
+        b.hidden = k === 'f2' && p.f === 1;
+        if (!b.hidden && pic.getAttribute('src') !== src) pic.src = src;
+        $('small', b).textContent = k === 'live' ? 'Похожий дом: ' + LIVE[p.l] : p.n;
+      });
+    };
     const draw = () => {
-      const p = P[+r.value], list = names(p);
-      view = Math.min(view, list.length - 1);
-      const s = src(p.i[view]), low = s.replace('.webp', '-s.webp');
-      if (img.getAttribute('src') !== s) { img.srcset = `${low} 800w,${s} 1280w`; img.src = s; }
-      img.alt = p.n + ', ' + list[view];
+      const p = P[+r.value];
+      if (view === 'f2' && p.f === 1) view = 'f1';
+      const list = set(p, view), live = view === 'live';
+      if (img.dataset.now !== list[0]) { img.dataset.now = list[0]; img.srcset = list.join(); }
+      img.classList.toggle('is-live', live);
+      img.alt = live ? 'Построенный дом: ' + LIVE[p.l] : `${p.n}, ${NAMES[view].toLowerCase()}`;
+      cap.hidden = !live;
+      cap.textContent = live ? 'Живое фото похожего дома, построили мы' : '';
       $('#pro-a').textContent = String(Math.round(p.a));
       $('#pro-m').textContent = `${p.n}: ${p.s}, ${p.f === 1 ? '1 этаж' : '2 этажа'}`;
       r.setAttribute('aria-valuetext', `${p.a} квадратных метров, ${p.n}`);
       ask.dataset.from = 'Проект ' + p.n;
-      side.innerHTML = list.map((t, i) => `<button type="button" aria-pressed="${i === view}" data-i="${i}">${t}</button>`).join('');
+      cards.forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === view));
     };
-    side.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { view = +b.dataset.i; draw(); $$('button', side)[view].focus(); } });
-    let wait;
-    const near = () => { clearTimeout(wait); wait = setTimeout(() => [1, -1, 2].forEach((k) => {
-      const p = P[+r.value + k];
-      if (p) { const i = new Image(); i.sizes = img.sizes; i.srcset = `${src(p.i[0]).replace('.webp', '-s.webp')} 800w,${src(p.i[0])} 1280w`; }
-    }), 250); };
-    r.addEventListener('input', () => { view = 0; draw(); near(); });
-    $$('.pro__stage .arrow').forEach((b) => b.addEventListener('click', () => { r.value = +r.value + +b.dataset.step; view = 0; draw(); near(); }));
+    const slide = () => {
+      if (view === 'live') view = 'v1';
+      draw();
+      clearTimeout(wait);
+      wait = setTimeout(() => {
+        fill();
+        [1, -1, 2].forEach((k) => {
+          const p = P[+r.value + k];
+          if (!p) return;
+          const i = new Image();
+          i.sizes = img.sizes;
+          i.srcset = set(p, view === 'f2' && p.f === 1 ? 'f1' : view).join();
+        });
+      }, 160);
+    };
+    row.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      view = b.dataset.view;
+      draw();
+      const up = stage.getBoundingClientRect().top - $('.head').offsetHeight - 12;
+      if (up < 0) scrollBy(0, up);
+    });
+    r.addEventListener('input', slide);
+    $$('.pro__stage .arrow').forEach((b) => b.addEventListener('click', () => { r.value = +r.value + +b.dataset.step; slide(); }));
+    fill();
     draw();
   }
 
