@@ -160,6 +160,114 @@
     if (d.open) shots.forEach((s, k) => s.classList.toggle('is-on', k === i));
   }));
 
+  const quiz = $('.quiz');
+  if (quiz) {
+    const form = $('form', quiz), steps = $$('.quiz__step', quiz), last = steps.length - 1, tel = $('input[type=tel]', quiz);
+    const bar = $('.quiz__bar', quiz), at = $('.quiz__at', quiz), logs = $$('.quiz__logs i', quiz), sum = $('.quiz__sum', quiz);
+    const back = $('.quiz__back', quiz), next = $('.quiz__next', quiz), file = $('input[type=file]', quiz), names = $('.quiz__files', quiz);
+    const dia = $$('[data-kind]', quiz), pics = $$('.quiz__pic img', quiz), passed = new Set();
+    let now = 0, edit = false, tapped = -1e4, wait;
+
+    const val = (n) => { const i = $(`[name=${n}]:checked`, form); return i ? i.value : ''; };
+    const answers = () => [
+      ['Сруб', val('kind'), val('diameter')], ['Размер', val('area'), val('floors')], ['Внутри', val('rooms'), val('layout')],
+      ['Фундамент', val('base')], ['Стройка', val('place'), form.elements.address.value.trim()],
+      ['План', [...file.files].map((f) => f.name).join(', ') || val('sample')],
+    ].map(([k, ...v]) => [k, v.filter(Boolean).join(', ')]);
+    const groups = () => $$('[data-group]', steps[now]).filter((g) => !g.dataset.kind || g.classList.contains('is-on'));
+    const full = () => { const g = groups(); return g.length > (now ? 0 : 1) && g.every((x) => $('input:checked', x)); };
+    const shot = (n) => [
+      { 'Оцилиндровка': 'log-cyl', 'Ручная рубка': 'log-hand' }[val('kind')] || 'm-ends', val('floors') === '1 этаж' ? 'w-brown' : 'w-panorama',
+      'room', 'w-balcony', 'm-ship', 'plan', 'w-terrace',
+    ][n];
+    const load = (n) => {
+      const img = pics.find((p) => p.dataset.shot === shot(n));
+      if (!img.srcset) { img.sizes = '(max-width:820px) 110vw, 60vw'; img.srcset = img.dataset.set; }
+      return img;
+    };
+    let near = false;
+    const show = () => {
+      if (!near) return;
+      const img = load(now);
+      img.decode().catch(() => {}).then(() => { if (img === load(now)) pics.forEach((p) => p.classList.toggle('is-on', p === img)); });
+      if (now < last) load(now + 1);
+    };
+    const draw = () => {
+      const list = answers();
+      dia.forEach((d) => d.classList.toggle('is-on', d.dataset.kind === val('kind')));
+      at.textContent = now === last ? 'Последний шаг' : `Вопрос ${now + 1} из 6`;
+      logs.forEach((l, i) => l.classList.toggle('is-on', i < now || (i === now && !!list[i][1])));
+      back.hidden = !now || edit;
+      next.hidden = now === last;
+      const empty = now < last && !list[now][1];
+      next.textContent = edit ? 'Готово' : empty ? 'Пропустить' : 'Дальше';
+      next.classList.toggle('is-skip', empty && !edit);
+      file.parentElement.classList.toggle('is-picked', file.files.length > 0);
+      if (now === last) sum.replaceChildren(...list.flatMap(([k, v], i) => {
+        if (!v) return [];
+        const li = document.createElement('li'), b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.to = i;
+        b.append(...[['span', k], ['b', v], ['i', 'Изменить']].map(([t, s]) => Object.assign(document.createElement(t), { textContent: s })));
+        li.append(b);
+        return [li];
+      }));
+      show();
+    };
+    const seen = (el, gap = 16) => {
+      const over = el.getBoundingClientRect().bottom + gap + $('.bar').offsetHeight - innerHeight;
+      if (over > 0) scrollBy(0, over);
+    };
+    const go = (n) => {
+      clearTimeout(wait);
+      if (now < last && full()) passed.add(now);
+      now = n;
+      if (n === last) edit = false;
+      steps.forEach((s, i) => s.classList.toggle('is-on', i === n));
+      const off = $('.ask__off', form);
+      if (off) off.remove();
+      draw();
+      seen(n === last ? tel : next, n === last ? 60 : 16);
+      const up = bar.getBoundingClientRect().top - $('.head').offsetHeight - 16;
+      if (up < 0) scrollBy(0, up);
+      (n === last ? tel : $('h3', steps[n])).focus({ preventScroll: true });
+    };
+    const forward = () => go(edit ? last : now + 1);
+
+    form.addEventListener('pointerdown', () => { tapped = performance.now(); });
+    form.addEventListener('change', (e) => {
+      const { name } = e.target;
+      if (name === 'kind') { $$('[name=diameter]', form).forEach((i) => { i.checked = false; }); passed.delete(0); }
+      if (name === 'files' && file.files.length) $('[name=sample]', form).checked = false;
+      if (name === 'sample') file.value = '';
+      if (name === 'files' || name === 'sample') {
+        names.textContent = [...file.files].map((f) => f.name).join(', ');
+        if (file.files.length) names.append(Object.assign(document.createElement('button'), { type: 'button', textContent: 'Убрать' }));
+      }
+      draw();
+      if (name === 'kind') seen(next);
+      clearTimeout(wait);
+      const g = groups();
+      if (e.target.type === 'radio' && performance.now() - tapped < 900 && full() && !('stay' in g[0].dataset) && (g.length === 1 || !passed.has(now))) wait = setTimeout(forward, 320);
+    });
+    form.elements.address.addEventListener('input', draw);
+    names.addEventListener('click', (e) => { if (e.target.closest('button')) { file.value = ''; names.textContent = ''; draw(); file.focus(); } });
+    sum.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { edit = true; go(+b.dataset.to); } });
+    next.addEventListener('click', forward);
+    back.addEventListener('click', () => go(now - 1));
+    form.addEventListener('submit', (e) => {
+      if (now === last) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      forward();
+    }, true);
+
+    quiz.classList.add('is-live');
+    steps[0].classList.add('is-on');
+    draw();
+    new IntersectionObserver((list, o) => { if (list.some((i) => i.isIntersecting)) { near = true; o.disconnect(); show(); } }, { rootMargin: '900px' }).observe(quiz);
+  }
+
   const P = window.PROJECTS;
   if (P && $('#pro-r')) {
     const r = $('#pro-r'), img = $('#pro-img'), side = $('#pro-v'), ask = $('.pro .ask');
